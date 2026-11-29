@@ -7,6 +7,7 @@
 import json
 from functools import cache
 from pathlib import Path
+import random
 
 from app.config import api_error_message
 
@@ -126,3 +127,15 @@ def search_graph(query: str) -> str:
         return json.dumps({"error": str(e)}, ensure_ascii=False)
     except APIError as e:
         return json.dumps({"error": api_error_message(e.code)}, ensure_ascii=False)
+
+def make_quiz(lecture: int) -> str:
+    """指定した回の用語から確認問題を1問作り、答えも返す。
+
+    「確認問題を出して」のように、講座内容の理解を確かめたいときに使う。
+    lecture には対象の回を1始まりの整数で指定する。
+    """
+    terms = [entry for entry in load_glossary() if entry["lecture"] == lecture]
+    if not terms:
+        return f"第{lecture}回の用語が用語集にないため、確認問題を作れません。"
+    entry = random.choice(terms)
+    return f"問題: 「{entry['term']}」の意味は？\n答え: {entry['definition']}"
