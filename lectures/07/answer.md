@@ -73,20 +73,54 @@ Terraformで設計を記載しておくことで、AWSの複数サービスの�
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：基礎 / 実装 / 発展1 / 発展2
-- やったこと：
+- どこまで進んだか：実装
+- やったこと：基礎では手順を進めることで、AWSの構成や料金を理解した。実装では、実際にBedrockを使ってモデルに変更を加える方法、その戻し方を確認した。TemperatureやmaxTokenはBedrock側で指定すると思っていたので、lambda側で指定する必要があることが勉強になった。
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
-- AI ツールを使った箇所と、自分で確かめた範囲：
+| 動作 | ログで確かめたこと（時刻、使ったモデル、トークン数、実行時間）時刻: 2026-12-07T03:58:16.438000+00:00, 使ったモデル: us.amazon.nova-lite-v1:0, トークン数: "inputTokens": 548, "outputTokens": 512, "totalTokens": 1060, "cacheReadInputTokenCount": 0, 実行時間: Duration: 2483.28 ms    Billed Duration: 2484 ms"cacheWriteInputTokenCount": 0, |
+| 公開範囲 | 自分のメールアドレスのみ、 ログインしないとチャットボットの画面で質問ができない|
+| 構成 | 以下に記入 |
+  | 役割 | AWS のサービス | state上の名前 |
+  |---|---|---|
+  | ブラウザに画面を配信する（CDN） | Amazon CloudFront | aws_cloudfront_distribution.website |
+  | CloudFrontからS3にアクセスする(OAC) | Amazon CloudFront | aws_cloudfront_origin_access_control.website |
+  | 画面ファイルの保存 | Amazon S3 | aws_s3_bucket.website(画面ファイルの保存先), aws_s3_bucket_cors_configuration.website(クロスオリジン通信を認める設定。別ブラウザやPC・スマホからもアクセスできるようになる) , aws_s3_bucket_policy.website(バケットへのアクセス許可。この場合はCloudFront経由のアクセス許可), aws_s3_bucket_public_access_block.website(公開バケットポリシーをブロック), aws_s3_object.config_js(画面が接続先を知るための設定), aws_s3_object.frontend["assets/index-CcxwEGk7.css"](buildで作られたCSSファイル), aws_s3_object.frontend["assets/index-Y9S7VBKr.js"](buildで作られたJavaScriptファイル), aws_s3_object.index_html(アプリの入り口となるindex.htmlを保存) |
+  | 利用者の認証 | Amazon Cognito |aws_cognito_user.allowed[0] aws_cognito_user_pool.chatbot aws_cognito_user_pool_client.chatbot |
+  | API の入口 | Amazon API Gateway | aws_api_gateway_rest_api.chatbot(チャットアプリ用のAPIを作る), aws_api_gateway_authorizer.cognito(利用者のログイン・トークンを検証する) |
+  | アプリの処理 | AWS Lambda（Python） | aws_lambda_function.chat(関数本体), aws_lambda_permission.api_gateway(APIがlambdaを呼び出す許可) |
+  | 回答の生成 | Amazon Bedrock（Amazon Nova Lite） | aws_iam_role_policy.chat_lambda_bedrock(lambdaがBedrockのモデル呼び出しを行うことを許可する権限) |
+  | ログ。Lambdaが出力したログをCloudWatchのチャットボット用ロググループに保存する | Amazon CloudWatch Logs | aws_cloudwatch_log_group.chat_lambda |
+| 月額試算 | 利用者10人 x 1日50回 x 20日 = 10,000回 x (input_token548 x 0.06/1M + output_token512 x 0.24/1M) = 45.168 USD |
+- AI ツールを使った箇所と、自分で確かめた範囲：ログ・公開範囲と構成・月額試算の一部は自分で確かめた。構成の各stateが何を意味するのか？月額試算についての疑問点はAIツールに質問して理解を深めた。model IDのus.amazon.nova-lite-v1.0におけるus.というのがクロスリージョンを意味すると理解した。
 - 気づき・疑問：
+  Bedrockについての記載はstateにあまり多くなかった。stateには、Bedrockとの界面・周辺サービスや呼び出し・権限についての方が多かった。各stateを理解することで、AWSサービスどうしの繋がりがよくわかり、アーキテクチャの理解が深まった。
+  また、トークン切れになることが多かったため、maxTokenをもっと多く設定する必要があると感じた。
 
 ### 実装 の記録
 
 <!-- 実装まで進んだら書きます。 -->
 
-- 変更したところと理由：
+- 変更したところと理由：lambda/index.pyのmaxTokensを1024に変えた。トークン上限になることが多かったため。Temperatureを0に変えた。実利用ではブレが少ないモデルが好まれるため。
 - plan の差分（最後の行と、変わるリソース）：
+  Terraform will perform the following actions:
+
+  # aws_lambda_function.chat will be updated in-place
+  ~ resource "aws_lambda_function" "chat" {
+        id                             = "simplechat-chat"
+      ~ last_modified                  = "2026-12-06T03:29:26.953+0000" -> (known after apply)
+      ~ source_code_hash               = "97za2F2JQ5p2DkQFhVZZKgsRebHPG5rElraaqnXIPoM=" -> "ZA0uzARX8um+uIhRM+HaBenLnmTE3Pnw/BiGyI8Upyo="
+        tags                           = {}
+        # (30 unchanged attributes hidden)
+
+        # (4 unchanged blocks hidden)
+    }
+
+Plan: 0 to add, 1 to change, 0 to destroy.
 - 変更の前後の結果（同じ質問での違い）：
+  最大トークンを増やしたため、以前は途中で終わっていた回答が全て出力された。
+  温度を0にしたため、同じ質問を2回して全く同じ回答が得られた。
 - 戻し方と、戻した結果：
+  - 戻し方: git diffで変更を確認し、git restore /workspaces/lecture-ai-engineering-2026/simplechat/lambda/index.pyで変更を元に戻した。そのあと、terraform plan -out=day7.tfplan およびterraform apply day7.tfplanで元に戻した。
+  - 戻した結果: 途中で途切れるようになった。温度も戻したが、3回質問してほぼ同じ答えが返ってきて、目に見える差は感じなかった。
 
 ### 発展1 の記録
 
