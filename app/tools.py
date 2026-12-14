@@ -8,10 +8,12 @@ import json
 from functools import cache
 from pathlib import Path
 import random
+from uuid import uuid4
 
 from app.config import api_error_message
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+LOG_DIR = Path(__file__).resolve().parent.parent / "learning_log"
 MAX_RESULTS = 3
 
 
@@ -139,3 +141,18 @@ def make_quiz(lecture: int) -> str:
         return f"第{lecture}回の用語が用語集にないため、確認問題を作れません。"
     entry = random.choice(terms)
     return f"問題: 「{entry['term']}」の意味は？\n答え: {entry['definition']}"
+
+
+def save_learning_log(topic: str, note: str) -> str:
+    """学習した内容を learning_log フォルダの JSON ファイルに保存する。
+
+    topic は保存するテーマ、note は学んだことや気づきを指定する。
+    """
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"{uuid4().hex}.json"
+    path = LOG_DIR / filename
+    path.write_text(
+        json.dumps({"topic": topic, "note": note}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return f"学習ログを保存しました: {filename}"
